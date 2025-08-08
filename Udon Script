@@ -1,0 +1,53 @@
+using UdonSharp;
+using UnityEngine;
+using VRC.SDKBase;
+using VRC.Udon;
+
+public class SpawnPerPlayerNetworked : UdonSharpBehaviour
+{
+    [Tooltip("Prefab to spawn for each player (must be assigned in Inspector). Should have VRCObjectSync.")]
+    public GameObject prefab;
+
+    [Tooltip("Optional parent for spawned objects to keep hierarchy tidy.")]
+    public Transform parent;
+
+    // VRChat reserves player IDs up to 80; use that as a simple map.
+    private GameObject[] _instances = new GameObject[80];
+
+    public override void OnPlayerJoined(VRCPlayerApi player)
+    {
+        if (!Networking.IsMaster) return;               // Only master controls lifecycle
+        if (prefab == null) return;
+        if (player == null || !player.IsValid()) return;
+
+        int id = player.playerId;
+        if (id < 0 || id >= _instances.Length) return;
+        if (_instances[id] != null) return;             // Already spawned for them
+
+        GameObject go = VRCInstantiate(prefab);
+        if (parent) go.transform.SetParent(parent, worldPositionStays: true);
+
+        // Place it at/near the player's current position (adjust to your needs)
+        go.transform.position = player.GetPosition();
+
+        // Give ownership to the player so they can drive any synced behaviors
+        Networking.SetOwner(player, go);
+
+        _instances[id] = go;
+    }
+
+    public override void OnPlayerLeft(VRCPlayerApi player)
+    {
+        if (!Networking.IsMaster) return;
+
+        int id = player.playerId;
+        if (id < 0 || id >= _instances.Length) return;
+
+        GameObject go = _instances[id];
+        if (Utilities.IsValid(go))
+        {
+            Networking.Destroy(go);  // Removes it for everyone
+        }
+        _instances[id] = null;
+    }
+}
